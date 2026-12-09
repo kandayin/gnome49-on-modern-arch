@@ -4,8 +4,6 @@ run pacman -Sy --noconfirm --needed archlinux-keyring base-devel git cargo devto
 run pacman-key --init
 
 # ensure that we don't install pre-built versions of the packages we build
-# pango/gtk4/libadwaita/libical/evolution-data-server are deliberately absent: with the mutter and
-# gnome-shell patches below they can stay at the versions modern Arch ships
 run sed -i 's/#IgnorePkg   =/IgnorePkg = gdm gnome-session gnome-shell gnome-shell-docs libgdm mutter mutter-devkit mutter-docs/' /etc/pacman.conf
 
 run useradd -m localuser
