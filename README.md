@@ -1,7 +1,7 @@
 # Gnome 49 on Modern Arch Linux
 
 ## Note
-This is a work-in-progress.  It is not yet complete.  That said, it is working on my machine on 2026-12-09.
+This is a work-in-progress because Arch is a rolling release. That said, it is working on my machine on 2026-12-09. Patches welcome if you find something out of date.
 
 ## Background
 
@@ -18,7 +18,7 @@ Gnome 50 dropped support for X11.  Some of us want to keep using X11 on Arch wit
 1. `podman build -v /some/local/path/for/output:/output . -t gnome49`
 1. Now install the resulting packages: `cd output && sudo pacman -U $(ls | grep zst | grep -v debug)`
 
-**NOTE**: You will need to re-run the last step every time you `pacman -Suy` your system, because it will upgrade them again.  But this will get you an up-to-date system with Gnome 49.
+**NOTE**: To avoid re-running the `pacman -U ...` step every time you update your system, you can copy the IgnorePkg line from the [Containerfile](Containerfile) in this repo to your own `/etc/pacman.conf`.
 
 ## Debugging
 
