@@ -1,0 +1,53 @@
+From: Xi Ruoyao <xry111@xry111.site>
+Date: Fri, 8 May 2026 13:13:37 +0800
+Subject: [PATCH] calendar-server: Fix build failure with libical 4
+
+libical 4 made the i_cal_property_get_*() accessors take a const ICalProperty *, so handing
+them to get_time_from_property() is a function pointer type mismatch, and gcc >= 14 promotes
+-Wincompatible-pointer-types to an error:
+
+  error: passing argument 4 of 'get_time_from_property' from incompatible pointer type
+         [-Wincompatible-pointer-types]
+  note: expected 'ICalTime * (*)(ICalProperty *)' but argument is of type
+        'ICalTime * (*)(const ICalProperty *)'
+
+Use a typedef whose constness follows the libical version instead, the way upstream does.
+
+Upstream commit: b34766f3992c ("calendar-server: Fix build failure with libical 4"), which
+landed in the 51.x series, so Gnome 49 has to carry it. This is the first of that commit's two
+hunks; the second touches src/calendar-server/reminder-watcher.c, which doesn't exist in 49.5
+(49.5 never calls the renamed i_cal_duration_as_int() either), so it is dropped here.
+https://gitlab.gnome.org/GNOME/gnome-shell/-/commit/b34766f3992c
+
+We need it so we can build against libical >= 4 rather than downgrading libical and rebuilding
+evolution-data-server against libical 3.x: libical 4 bumped its sonames (libical-glib.so.3 became
+libical-glib.so.4.0), so shipping the 3.x library breaks every repo package linked against
+libical 4, which on a desktop means at least gnome-calendar and /usr/lib/bluetooth/obexd.
+
+---
+ src/calendar-server/gnome-shell-calendar-server.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/calendar-server/gnome-shell-calendar-server.c b/src/calendar-server/gnome-shell-calendar-server.c
+index 969dd45156..23138fe9a5 100644
+--- a/src/calendar-server/gnome-shell-calendar-server.c
++++ b/src/calendar-server/gnome-shell-calendar-server.c
+@@ -109,11 +109,17 @@ typedef struct
+   time_t  end_time;
+ } CalendarAppointment;
+ 
++#if ICAL_CHECK_VERSION(4, 0, 0)
++typedef ICalTime * (* GetICalPropFunc) (const ICalProperty *prop);
++#else
++typedef ICalTime * (* GetICalPropFunc) (ICalProperty *prop);
++#endif
++
+ static gboolean
+ get_time_from_property (ECalClient            *cal,
+                         ICalComponent         *icomp,
+                         ICalPropertyKind       prop_kind,
+-                        ICalTime * (* get_prop_func) (ICalProperty *prop),
++                        GetICalPropFunc        get_prop_func,
+                         ICalTimezone          *default_zone,
+                         ICalTime              **out_itt,
+                         ICalTimezone          **out_timezone)

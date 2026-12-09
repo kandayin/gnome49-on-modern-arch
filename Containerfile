@@ -4,7 +4,9 @@ run pacman -Sy --noconfirm --needed archlinux-keyring base-devel git cargo devto
 run pacman-key --init
 
 # ensure that we don't install pre-built versions of the packages we build
-run sed -i 's/#IgnorePkg   =/IgnorePkg = evolution-data-server evolution-data-server-docs gdm gnome-session gnome-shell gnome-shell-docs libedataserverui4 libgdm libical mutter mutter-devkit mutter-docs/' /etc/pacman.conf
+# pango/gtk4/libadwaita/libical/evolution-data-server are deliberately absent: with the mutter and
+# gnome-shell patches below they can stay at the versions modern Arch ships
+run sed -i 's/#IgnorePkg   =/IgnorePkg = gdm gnome-session gnome-shell gnome-shell-docs libgdm mutter mutter-devkit mutter-docs/' /etc/pacman.conf
 
 run useradd -m localuser
 run echo "localuser ALL=NOPASSWD: ALL" > /etc/sudoers.d/localuser
@@ -43,27 +45,20 @@ run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
 run makepkg -si --noconfirm
 run mv *.zst /output/
 
-# gnome-shell 49's calendar-server passes i_cal_property_get_dt{start,end} as
-# ICalTime *(*)(ICalProperty *); libical >= 4 made those parameters const, which gcc 16 rejects as
-# -Wincompatible-pointer-types, so it needs libical 3.x
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https libical
-workdir /home/localuser/pkgctl/libical
-run git checkout 3.0.20-3
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-# evolution-data-server provides libecal which needs to be built against libical 3.x for gnome-shell 49 to build
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https evolution-data-server
-workdir /home/localuser/pkgctl/evolution-data-server
-run makepkg -si --noconfirm
-run mv *.zst /output/
+# gnome-shell 49's calendar-server hands i_cal_property_get_dt{start,end} to get_time_from_property()
+# as ICalTime *(*)(ICalProperty *), but libical >= 4 made those parameters const, which gcc >= 14
+# rejects as -Wincompatible-pointer-types. Upstream fixed it in b34766f3992c, after 49.x branched.
+# Without this patch gnome-shell 49 needs libical <= 3.x, and since libical 4 bumped its sonames
+# (libical-glib.so.3 became libical-glib.so.4.0) shipping libical 3 breaks every repo package built
+# against libical 4, e.g. gnome-calendar and /usr/lib/bluetooth/obexd. It would also force us to
+# rebuild evolution-data-server against libical 3 so that libecal matches
+copy patches/gnome-shell-libical4-const-props.patch /patches/
 
 workdir /home/localuser/pkgctl
 run pkgctl repo clone --protocol=https gnome-shell
 workdir /home/localuser/pkgctl/gnome-shell
 run git checkout 1-49.5-1
+run sed -i '/^  cd \$pkgbase$/a\  git apply -p1 /patches/gnome-shell-libical4-const-props.patch' PKGBUILD
 run makepkg -si --noconfirm
 run mv *.zst /output/
 
