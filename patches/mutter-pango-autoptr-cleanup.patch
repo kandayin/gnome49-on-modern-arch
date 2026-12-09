@@ -1,0 +1,34 @@
+From: Marco Trevisan <mail@3v1n0.net>
+Subject: [PATCH] clutter: Fix build with pango master
+
+pango >= 1.57.2 defines the G_DEFINE_AUTOPTR_CLEANUP_FUNC for
+PangoRenderer in pango-renderer.h itself, which collides with mutter's
+own private definition and makes the build fail with a redefinition
+error:
+
+  /usr/include/pango-1.0/pango/pango-renderer.h:338: note: previous
+  definition of 'glib_queueautoptr_cleanup_PangoRenderer' with type
+  'void(GQueue **)'
+
+Only define the private cleanup function for older pango versions.
+
+Upstream commit: ba64e055b515 ("clutter: Fix build with pango master"),
+which landed after the 49.x series, so it must be carried for Gnome 49.
+https://gitlab.gnome.org/GNOME/mutter/-/commit/ba64e055b515
+
+---
+ clutter/clutter/pango/clutter-pango-private.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+--- a/clutter/clutter/pango/clutter-pango-private.h
++++ b/clutter/clutter/pango/clutter-pango-private.h
+@@ -79,7 +79,9 @@
+                           ClutterColorState *color_state,
+                           ClutterColorState *target_color_state);
+ 
++#if !PANGO_VERSION_CHECK(1, 57, 2)
+ G_DEFINE_AUTOPTR_CLEANUP_FUNC (PangoRenderer, g_object_unref)
++#endif
+ 
+ static inline PangoDirection
+ clutter_text_direction_to_pango_direction (ClutterTextDirection dir)

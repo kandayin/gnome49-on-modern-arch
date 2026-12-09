@@ -1,10 +1,10 @@
 from archlinux
 
-run pacman -Sy --noconfirm --needed archlinux-keyring base-devel git cargo devtools
+run pacman -Sy --noconfirm --needed archlinux-keyring base-devel git cargo devtools cmake
 run pacman-key --init
 
 # ensure that we don't install pre-built versions of the packages we build
-run sed -i 's/#IgnorePkg   =/IgnorePkg = adwaita-cursors adwaita-fonts adwaita-icon-theme epiphany evolution-data-server gdm gnome-backgrounds gnome-calendar gnome-connections gnome-control-center gnome-font-viewer gnome-keybindings gnome-remote-desktop gnome-session gnome-settings-daemon gnome-shell gnome-shell-docs gnome-shell-extensions gnome-software gnome-system-monitor gnome-text-editor gnome-user-docs libedataserverui4 libgdm libical libnautilus-extension libnautilus-extension-docs mutter mutter-devkit mutter-docs nautilus tecla xdg-desktop-portal-gnome/' /etc/pacman.conf
+run sed -i 's/#IgnorePkg   =/IgnorePkg = evolution-data-server evolution-data-server-docs gdm gnome-session gnome-shell gnome-shell-docs libedataserverui4 libgdm libical mutter mutter-devkit mutter-docs/' /etc/pacman.conf
 
 run useradd -m localuser
 run echo "localuser ALL=NOPASSWD: ALL" > /etc/sudoers.d/localuser
@@ -19,69 +19,19 @@ run sudo locale-gen --purge C.UTF-8 en_CA.UTF-8 en_US.UTF-8
 
 run sudo sh -c "echo 1j90rjffnu9wfej012j812e1r2nm08j8 > /etc/machine-id"
 
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https adwaita-fonts
-workdir /home/localuser/pkgctl/adwaita-fonts
-run git checkout 49.0-2
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-# our mutter needs this pango
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https pango
-workdir /home/localuser/pkgctl/pango
-run git checkout 1-1.57.1-1
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-# adwaita-cursors is also built via adwaita-icon-theme
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https adwaita-icon-theme
-workdir /home/localuser/pkgctl/adwaita-icon-theme
-run git checkout 49.0-1
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-
-# xterm-256color fixes some tests in malcontent which expect emojis 
-env TERM xterm-256color
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https tecla
-workdir /home/localuser/pkgctl/tecla
-run git checkout 49.0-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-run mkdir -p /home/localuser/pkgctl
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-text-editor
-workdir /home/localuser/pkgctl/gnome-text-editor
-run git checkout 49.1-1
-run makepkg -si --noconfirm
-run mv *.zst /output/
+# mutter 49 defines G_DEFINE_AUTOPTR_CLEANUP_FUNC (PangoRenderer) in clutter-pango-private.h with no
+# guard, but pango >= 1.57.2 defines that same cleanup function in pango-renderer.h, so the build
+# dies with a redefinition error. Upstream fixed it in ba64e055b515, after the 49.x branch point.
+# Without this patch mutter 49 needs pango <= 1.57.1, which then drags in gtk4 <= 4.23.1 (gtk4
+# >= 4.23.2 requires pango >= 1.58) and libadwaita <= 1.9.4 (needs gtk4 >= 4.23.1)
+copy patches/mutter-pango-autoptr-cleanup.patch /patches/
 
 workdir /home/localuser/pkgctl
 run pkgctl repo clone --protocol=https mutter
 workdir /home/localuser/pkgctl/mutter
 run git checkout 49.5-1
 run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https nautilus
-workdir /home/localuser/pkgctl/nautilus
-run git checkout 49.5-1
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https xdg-desktop-portal-gnome
-workdir /home/localuser/pkgctl/xdg-desktop-portal-gnome
-run git checkout 49.0-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
+run sed -i '/^  cd mutter$/a\  git apply -p1 /patches/mutter-pango-autoptr-cleanup.patch' PKGBUILD
 run makepkg -si --noconfirm
 run mv *.zst /output/
 
@@ -93,13 +43,9 @@ run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
 run makepkg -si --noconfirm
 run mv *.zst /output/
 
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-remote-desktop
-workdir /home/localuser/pkgctl/gnome-remote-desktop
-run git checkout 49.3-1
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
+# gnome-shell 49's calendar-server passes i_cal_property_get_dt{start,end} as
+# ICalTime *(*)(ICalProperty *); libical >= 4 made those parameters const, which gcc 16 rejects as
+# -Wincompatible-pointer-types, so it needs libical 3.x
 workdir /home/localuser/pkgctl
 run pkgctl repo clone --protocol=https libical
 workdir /home/localuser/pkgctl/libical
@@ -122,89 +68,9 @@ run makepkg -si --noconfirm
 run mv *.zst /output/
 
 workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-control-center
-workdir /home/localuser/pkgctl/gnome-control-center
-run git checkout 49.6-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-run makepkg -si --noconfirm --nocheck
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
 run pkgctl repo clone --protocol=https gdm
 workdir /home/localuser/pkgctl/gdm
 run git checkout 49.2-1
 run sed -i 's/local meson_options=(/local meson_options=( -D x11-support=true/' PKGBUILD
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-user-docs
-workdir /home/localuser/pkgctl/gnome-user-docs
-run git checkout 49.4-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-settings-daemon
-workdir /home/localuser/pkgctl/gnome-settings-daemon
-run git checkout 49.1-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-# --nocheck because these tests don't work well in a container
-run makepkg --nocheck -sif --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-shell-extensions
-workdir /home/localuser/pkgctl/gnome-shell-extensions
-run git checkout 49.0-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-software
-workdir /home/localuser/pkgctl/gnome-software
-run git checkout 49.3-1
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-system-monitor
-workdir /home/localuser/pkgctl/gnome-system-monitor
-run git checkout 49.1-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-connections
-workdir /home/localuser/pkgctl/gnome-connections
-run git checkout 49.0-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-font-viewer
-workdir /home/localuser/pkgctl/gnome-font-viewer
-run git checkout 49.0-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-backgrounds
-workdir /home/localuser/pkgctl/gnome-backgrounds
-run git checkout 49.0-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
-run makepkg -si --noconfirm
-run mv *.zst /output/
-
-workdir /home/localuser/pkgctl
-run pkgctl repo clone --protocol=https gnome-calendar
-workdir /home/localuser/pkgctl/gnome-calendar
-run git checkout 49.1-1
-run sed -i 's/local meson_options=(/local meson_options=( -D x11=true/' PKGBUILD
 run makepkg -si --noconfirm
 run mv *.zst /output/
