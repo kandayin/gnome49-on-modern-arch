@@ -1,0 +1,62 @@
+Subject: [PATCH] randr: Fix double-counted crtc offset in ProcRRSetScreenSize
+
+xorg-server 26.1.0 commit 4165516ac ("randr: do full transform when
+checking SetScreenSize size") replaced the manual rotation handling in
+the RRSetScreenSize containment check with crtc->f_transform, but kept
+building the box at (crtc->x, crtc->y). f_transform maps the mode
+(source) extent to screen coordinates and *already includes* the
+crtc->x/crtc->y offset ("Compute the complete transformation matrix
+including client-specified transform, rotation/reflection values and the
+crtc offset", cf. its use in cursor_bounds()), so the offset is applied
+twice: any CRTC not positioned at (0, 0) makes even a screen size that
+fits the layout fail with BadMatch.
+
+With a dual-monitor setup, e.g. a 1920x1080 CRTC at x=1920 and a
+3840x1080 screen, the check computes x2 = 1920 + (1920 + 1920) = 5760 >
+3840 and rejects the request. GNOME Shell's X11 backend does not trap
+the resulting X error during initial monitor setup, so gnome-shell
+abort()s and the GNOME-on-Xorg session crash-loops:
+
+  BadMatch (invalid parameter attributes), request_code 140 (RANDR) minor_code 7
+
+Fix by transforming the source extent (0, 0, mode width, mode height),
+which for a plain translated CRTC reduces exactly to the pre-26.1 check
+and keeps the intended fix for rotated/scaled CRTCs.
+
+Upstream commit (regression): 4165516ac461 ("randr: do full transform
+when checking SetScreenSize size"),
+https://gitlab.freedesktop.org/xorg/xserver/-/merge_requests/1971
+Not yet fixed upstream as of xorg-server 26.1.0 / current main.
+
+---
+ randr/rrscreen.c | 16 ++++++++++++----
+ 1 file changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/randr/rrscreen.c b/randr/rrscreen.c
+index 4932159e8..70df24ac6 100644
+--- a/randr/rrscreen.c
++++ b/randr/rrscreen.c
+@@ -268,10 +268,20 @@ ProcRRSetScreenSize(ClientPtr client)
+         RRModePtr mode = crtc->mode;
+ 
+         if (!RRCrtcIsLeased(crtc) && mode) {
++            /*
++             * crtc->f_transform maps the mode (source) extent into screen
++             * coordinates and already includes the crtc->x/crtc->y offset,
++             * see RRTransformCompute() ("... and the crtc offset") and its
++             * use in cursor_bounds(). So the box handed to it must start at
++             * the source origin. Building the box at crtc->x/crtc->y as
++             * well double-counts the offset and bogusly rejects every
++             * screen size that fits, whenever the CRTC is not positioned at
++             * (0, 0) (e.g. a second monitor to the right of the primary).
++             */
+             struct pixman_box16 display_box = {
+-                crtc->x, crtc->y,
+-                crtc->x + mode->mode.width,
+-                crtc->y + mode->mode.height
++                0, 0,
++                mode->mode.width,
++                mode->mode.height
+             };
+             pixman_f_transform_bounds(&crtc->f_transform, &display_box);
+ 
